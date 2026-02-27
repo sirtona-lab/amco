@@ -1,0 +1,33 @@
+export enum ReturnNoteStatus {
+  PENDING_STORE_RECEIPT = 'PENDING_STORE_RECEIPT',
+  PENDING_LOGISTICS_REVIEW = 'PENDING_LOGISTICS_REVIEW',
+  COMPLETED = 'COMPLETED',
+}
+
+export enum ReturnNoteReason {
+  DAMAGE = 'DAMAGE',
+  REUSE = 'REUSE',
+  SCRAP = 'SCRAP',
+  DEMOLISH = 'DEMOLISH',
+  MISSING = 'MISSING',
+  FIXED_ASSET = 'FIXED_ASSET',
+}
+
+export enum ReturnLogisticsLabel {
+  REUSABLE = 'REUSABLE',
+  DAMAGED = 'DAMAGED',
+  DISPOSED = 'DISPOSED',
+}
+
+export enum ReturnLogisticsDecision {
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
+
+export enum ReturnNoteActionType {
+  CREATED = 'CREATED',
+  LOGISTICS_REVIEW = 'LOGISTICS_REVIEW',
+  STORE_UPDATE = 'STORE_UPDATE',
+  SENT_TO_FINANCE = 'SENT_TO_FINANCE',
+  STATUS_CHANGE = 'STATUS_CHANGE',
+}
