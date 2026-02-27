@@ -1,0 +1,545 @@
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+
+}
+
+model Role {
+  id                  String                @id @default(uuid())
+  name                String                @unique
+  users               User[]
+  PurchaseRequisition PurchaseRequisition[]
+}
+
+model User {
+  id                  String                @id @default(uuid())
+  email               String                @unique
+  passwordHash        String
+  roleId              String
+  role                Roles
+  createdAt           DateTime              @default(now())
+  Role                Role                  @relation(fields: [roleId], references: [id])
+  PurchaseRequisition PurchaseRequisition[]
+  PRApproval          PRApproval[]
+  triggeredNotifications Notification[] @relation("TriggeredNotifications")
+  paymentSlipsCreated PaymentSlip[] @relation("PaymentSlipCreatedBy")
+}
+
+model PurchaseRequisition {
+  id          String       @id @default(cuid())
+  refNo       String       @unique
+  prDate      DateTime
+  purpose     String
+  stage       PRStage      @default(Draft)
+  workflow    PRWorkflow   @default(STANDARD)
+  // optional: keep who currently owns the step
+  currentRole Role?        @relation(fields: [roleId], references: [id])
+  createdById String?
+  createdBy   User?        @relation(fields: [createdById], references: [id])
+  // money
+  estSubtotal Decimal?     @db.Decimal(12, 2)
+  actSubtotal Decimal?     @db.Decimal(12, 2)
+  // relations
+  lines       PRLine[]
+  approvals   PRApproval[]
+  attachments Attachment[]
+  paymentSlips PaymentSlip[]
+  mrId        String?
+  materialRequest MaterialRequest? @relation(fields: [mrId], references: [id])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  roleId      String?
+  sivNo       String?      @unique
+  sivIssuedAt DateTime?
+  sivIssuedBy String?
+  grnNo       String?      @unique
+  grnIssuedAt DateTime?
+  grnIssuedBy String?
+  notifications Notification[]
+  returnNotes ReturnNote[]
+}
+
+model PRApproval {
+  id        String              @id @default(cuid())
+  prId      String
+  pr        PurchaseRequisition @relation(fields: [prId], references: [id], onDelete: Cascade)
+  actorId   String
+  actor     User                @relation(fields: [actorId], references: [id])
+  role      Roles
+  action    String // "approve" | "reject" | "send-back" | "comment"
+  comment   String?
+  fromStage PRStage
+  toStage   PRStage
+  createdAt DateTime            @default(now())
+}
+
+model PRLine {
+  id                  String              @id @default(cuid())
+  prId                String
+  pr                  PurchaseRequisition @relation(fields: [prId], references: [id], onDelete: Cascade)
+  itemType            String
+  unit                String
+  quantity            Decimal             @db.Decimal(18, 3)
+  estimatedUnitPrice  Decimal?            @db.Decimal(18, 2)
+  estimatedTotalPrice Decimal?            @db.Decimal(18, 2)
+  actualUnitPrice     Decimal?            @db.Decimal(18, 2)
+  actualTotalPrice    Decimal?            @db.Decimal(18, 2)
+  note                String?             @db.Text
+  inventoryItemId     String?
+  inventoryItem       InventoryItem?      @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@index([inventoryItemId])
+}
+
+model Attachment {
+  id        String              @id @default(cuid())
+  prId      String
+  pr        PurchaseRequisition @relation(fields: [prId], references: [id], onDelete: Cascade)
+  filename  String // stored filename on disk / S3 key
+  original  String // original client filename
+  mimeType  String
+  size      Int
+  url       String // public URL your UI can load
+  caption   String?             @db.Text
+  createdAt DateTime            @default(now())
+}
+
+model PaymentSlip {
+  id        String              @id @default(cuid())
+  prId      String
+  pr        PurchaseRequisition @relation(fields: [prId], references: [id], onDelete: Cascade)
+  vendorId  String
+  vendor    Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  filename  String
+  original  String
+  mimeType  String
+  size      Int
+  url       String
+  caption   String?             @db.Text
+  createdById String?
+  createdBy User?               @relation("PaymentSlipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@unique([prId, vendorId])
+  @@index([vendorId])
+}
+
+model Notification {
+  id               String             @id @default(cuid())
+  type             NotificationType   @default(PR_STAGE)
+  title            String?
+  message          String
+  prId             String?
+  pr               PurchaseRequisition? @relation(fields: [prId], references: [id], onDelete: Cascade)
+  triggeredById    String?
+  triggeredBy      User?              @relation("TriggeredNotifications", fields: [triggeredById], references: [id], onDelete: SetNull)
+  recipientUserId  String?
+  recipientRole    Roles?
+  recipientSite    String?
+  meta             Json?
+  readAt           DateTime?
+  createdAt        DateTime           @default(now())
+
+  @@index([recipientUserId])
+  @@index([recipientRole])
+}
+
+enum Roles {
+  Operations
+  OfficeManager
+  StoreKeeper
+  LogisticsOfficer
+  PlantManager
+  ProcurementOfficer
+  DeputyCEO
+  CEO
+  FinanceBudget
+  FieldProcurement
+  FinancePayment
+  QualityAssurance
+  InventoryManager
+  LogisticsManager
+}
+
+enum PRStage {
+  Draft
+  OfficeProcurement
+  LogisticsManager
+  FinanceOfficer
+  InventoryManager
+  StoreKeeper
+  LogisticsOfficer
+  DeputyCEO
+  CEO
+  FinanceBudget
+  FieldProcurement
+  FinanceAdminReview
+  FinancePayment
+  QualityAssurance
+  GRN_Inventory
+  Rejected
+  ApprovedDone
+}
+
+enum NotificationType {
+  PR_STAGE
+  PR_REJECTED
+  GENERAL
+}
+
+enum PRWorkflow {
+  STANDARD
+  OFFICE
+}
+
+enum MaterialRequestSide {
+  OPERATION
+  OFFICE
+}
+
+enum MaterialRequestStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SENT_TO_STORE
+  IN_STOCK_CHECK
+  PARTIALLY_FULFILLABLE
+  SIV_CREATED
+  ISSUED
+  CLOSED
+}
+
+enum SivStatus {
+  DRAFT
+  ISSUED
+}
+
+enum MaterialRequestStage {
+  Submitted
+  StoreReviewed
+  AwaitingLogistics
+  AwaitingPlantApproval
+  AwaitingProcurement
+  Completed
+  Cancelled
+}
+
+enum InventoryLocation {
+  STORE
+  WAREHOUSE_A
+  WAREHOUSE_B
+  SHOWROOM
+  RECEIVING
+  OFFICE
+}
+
+enum ReturnNoteStatus {
+  PENDING_STORE_RECEIPT
+  PENDING_LOGISTICS_REVIEW
+  COMPLETED
+}
+
+enum ReturnNoteReason {
+  DAMAGE
+  REUSE
+  SCRAP
+  DEMOLISH
+  MISSING
+  FIXED_ASSET
+}
+
+enum ReturnLogisticsLabel {
+  REUSABLE
+  DAMAGED
+  DISPOSED
+}
+
+enum ReturnLogisticsDecision {
+  APPROVED
+  REJECTED
+}
+
+enum ReturnNoteActionType {
+  CREATED
+  LOGISTICS_REVIEW
+  STORE_UPDATE
+  SENT_TO_FINANCE
+  STATUS_CHANGE
+}
+
+model InventoryItem {
+  id          String   @id @default(cuid())
+  code        String?   @unique
+  nameAm      String   // የእቃው ዐይነት (Amharic)
+  nameEn      String?  // optional English label
+  category    String?
+  unitEn      String   // pcs, kg, pack…
+  unitAm      String   // መለኪያ (Amharic)
+  minQty      Int?     // threshold (from በቁጥር column if you use it as minimum)
+  openingQty  Int?     // optional opening stock on creation
+  stock       Int?     // current stock (if you track it)
+  lastPurchasePrice Decimal? @db.Decimal(18, 2)
+  location    String?
+  locationEnum InventoryLocation?
+  notes       String?
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+  materialRequestItems MaterialRequestItem[]
+  materialRequestFormItems MaterialRequestFormItem[]
+  stockIssueItems StockIssueItem[]
+  movements   InventoryMovement[]
+  prLines     PRLine[]
+  returnNotes ReturnNote[]
+  @@index([nameAm])
+}
+
+model Vendor {
+  id          String   @id @default(cuid())
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  address     String?
+  category    String?
+  status      String?
+  notes       String?
+  bankName    String?
+  bankAccount String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  paymentSlips PaymentSlip[]
+}
+
+model MaterialRequest {
+  id          String                 @id @default(cuid())
+  refNo       String                 @unique
+  site        String
+  requester   String
+  requestSide MaterialRequestSide    @default(OPERATION)
+  requesterRole Roles?
+  purpose     String?
+  stage       MaterialRequestStage   @default(Submitted)
+  triageNote  String?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  items       MaterialRequestItem[]
+  approvals   MaterialRequestApproval[]
+  purchaseRequisitions PurchaseRequisition[]
+}
+
+model MaterialRequestItem {
+  id        String          @id @default(cuid())
+  mrId      String
+  inventoryItemId String?
+  name      String
+  quantity  Decimal         @db.Decimal(18, 3)
+  unit      String
+  note      String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  mr        MaterialRequest @relation(fields: [mrId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem? @relation(fields: [inventoryItemId], references: [id])
+}
+
+model MaterialRequestApproval {
+  id        String               @id @default(cuid())
+  mrId      String
+  role      Roles
+  action    String
+  comment   String?
+  fromStage MaterialRequestStage?
+  toStage   MaterialRequestStage
+  createdAt DateTime             @default(now())
+  mr        MaterialRequest      @relation(fields: [mrId], references: [id], onDelete: Cascade)
+}
+
+model MaterialRequestForm {
+  id                   String                 @id @default(cuid())
+  requestorName        String
+  requestorDepartment  String
+  requestDate          DateTime               @default(now())
+  neededByDate         DateTime?
+  requestSide          MaterialRequestSide
+  status               MaterialRequestStatus  @default(DRAFT)
+  createdById          String?
+  approvedById         String?
+  approvedByRole       Roles?
+  sentToStoreAt        DateTime?
+  closedAt             DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  items                MaterialRequestFormItem[]
+  statusLogs           MaterialRequestFormStatusLog[]
+  sivs                 StockIssueVoucher[]
+}
+
+model MaterialRequestFormItem {
+  id             String               @id @default(cuid())
+  mrfId          String
+  inventoryItemId String?
+  itemName       String
+  unit           String
+  requestedQty   Decimal              @db.Decimal(18, 3)
+  issuedQty      Decimal?             @db.Decimal(18, 3)
+  availableQty   Decimal?             @db.Decimal(18, 3)
+  remarks        String?
+  stockNote      String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  mrf            MaterialRequestForm  @relation(fields: [mrfId], references: [id], onDelete: Cascade)
+  inventoryItem  InventoryItem?       @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+  sivItems       StockIssueItem[]
+
+  @@index([mrfId])
+  @@index([inventoryItemId])
+}
+
+model MaterialRequestFormStatusLog {
+  id         String                @id @default(cuid())
+  mrfId      String
+  actorId    String?
+  actorRole  Roles?
+  action     String
+  fromStatus MaterialRequestStatus?
+  toStatus   MaterialRequestStatus
+  notes      String?
+  createdAt  DateTime              @default(now())
+  mrf        MaterialRequestForm   @relation(fields: [mrfId], references: [id], onDelete: Cascade)
+
+  @@index([mrfId])
+}
+
+model StockIssueVoucher {
+  id                    String              @id @default(cuid())
+  sivNumber             String              @unique
+  mrfId                 String
+  issuedToName          String
+  issuedBy              String
+  issueDate             DateTime?
+  status                SivStatus           @default(DRAFT)
+  sentToFinanceAt       DateTime?
+  sentToDepartmentAt    DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  mrf                   MaterialRequestForm @relation(fields: [mrfId], references: [id], onDelete: Cascade)
+  items                 StockIssueItem[]
+
+  @@index([mrfId])
+}
+
+model StockIssueItem {
+  id             String              @id @default(cuid())
+  sivId          String
+  mrfItemId      String?
+  inventoryItemId String?
+  itemName       String
+  unit           String
+  requestedQty   Decimal?            @db.Decimal(18, 3)
+  issuedQty      Decimal             @db.Decimal(18, 3)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  siv            StockIssueVoucher   @relation(fields: [sivId], references: [id], onDelete: Cascade)
+  mrfItem        MaterialRequestFormItem? @relation(fields: [mrfItemId], references: [id], onDelete: SetNull)
+  inventoryItem  InventoryItem?      @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+
+  @@index([sivId])
+  @@index([mrfItemId])
+  @@index([inventoryItemId])
+}
+
+model InventoryMovement {
+  id         String         @id @default(cuid())
+  itemId     String?
+  item       InventoryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  date       DateTime        @default(now())
+  type       String
+  department String?
+  reference  String?
+  sku        String?
+  name       String
+  bin        String?
+  qtyIn      Decimal?        @db.Decimal(18, 3)
+  qtyOut     Decimal?        @db.Decimal(18, 3)
+  balance    Decimal?        @db.Decimal(18, 3)
+  status     String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@index([date])
+  @@index([itemId])
+}
+
+model ItemCodeRule {
+  id            String   @id @default(cuid())
+  entity        String   @unique   @default("inventoryItem")
+  pattern       String
+  nextSeq       Int      @default(1)
+  pad           Int      @default(1)        // {SEQ} default padding
+  resetPolicy   String   @default("never")  // "never" | "yearly" | "monthly" | "daily"
+  lastResetDate DateTime?
+  prefix        String?
+}
+
+model ReturnNote {
+  id                    String                  @id @default(cuid())
+  refNo                 String                  @unique
+  itemDescription       String
+  returnedQuantity      Decimal                 @db.Decimal(18, 3)
+  confirmedQuantity     Decimal?                @db.Decimal(18, 3)
+  reason                ReturnNoteReason
+  status                ReturnNoteStatus        @default(PENDING_LOGISTICS_REVIEW)
+  requestorId           String
+  purchaseOrderRef      String?
+  notes                 String?
+  purchaseRequisitionId String?
+  purchaseRequisition   PurchaseRequisition?    @relation(fields: [purchaseRequisitionId], references: [id])
+  inventoryItemId       String?
+  inventoryItem         InventoryItem?          @relation(fields: [inventoryItemId], references: [id])
+  logisticsLabel        ReturnLogisticsLabel?
+  logisticsApproval     ReturnLogisticsDecision?
+  logisticsComment      String?
+  logisticsDamageNote   String?
+  checkedByUserId       String?
+  logisticsReviewedById String?
+  logisticsReviewedAt   DateTime?
+  sentToFinance         Boolean                 @default(false)
+  sentToFinanceAt       DateTime?
+  storeComment          String?
+  storeCompletedAt      DateTime?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  actionLogs            ReturnNoteActionLog[]
+  nonUsableRecord       ReturnNoteNonUsableRecord?
+}
+
+model ReturnNoteActionLog {
+  id            String                 @id @default(cuid())
+  returnNoteId  String
+  actionType    ReturnNoteActionType
+  performedById String?
+  remarks       String?
+  createdAt     DateTime               @default(now())
+  returnNote    ReturnNote             @relation(fields: [returnNoteId], references: [id], onDelete: Cascade)
+}
+
+model ReturnNoteNonUsableRecord {
+  id           String               @id @default(cuid())
+  returnNoteId String               @unique
+  quantity     Decimal              @db.Decimal(18, 3)
+  label        ReturnLogisticsLabel
+  createdAt    DateTime             @default(now())
+  returnNote   ReturnNote           @relation(fields: [returnNoteId], references: [id], onDelete: Cascade)
+}
